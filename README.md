@@ -16,9 +16,20 @@
 
 1. `index.html` 을 내려받아 내 GitHub 저장소에 올리고 Pages를 켜요.
 2. 열린 주소를 폰 홈 화면에 추가해요.
-3. 설정에서 내 Claude API 키와 캐릭터를 넣어요.
+3. 설정에서 내 API 키(Claude 또는 Gemini)와 캐릭터를 넣어요.
 
 대화, 설정, API 키는 주소가 아니라 **각자 기기의 브라우저 안**에 저장돼요.
+
+## Claude 대신 Gemini로 쓰기
+
+설정 → 연결 → **AI**에서 `Gemini (Google)`을 고르면 Gemini가 답해요.
+
+- 키는 [Google AI Studio](https://aistudio.google.com/apikey)에서 만들어요. Claude 키와 Gemini 키, 고른 모델은 따로 기억해 두니까 언제든 바꿔 가며 쓸 수 있어요.
+- 모델은 Hydrogen(기본) / Neon / Carbon 중에 골라요. Hydrogen은 무료 등급 키로도 쓸 수 있고, Neon과 Carbon은 결제를 연결한 키가 필요해요. 목록에 없는 모델은 **직접 입력**으로 이름을 넣어요.
+- 무료 등급 키로 나눈 대화는 Google이 서비스 개선에 쓸 수 있어요. 결제를 연결한 키는 그렇지 않아요.
+- 키를 넣은 뒤 **연결 테스트**를 먼저 눌러 보세요. 대화는 Google 서버에 저장하지 않도록 요청해요(`store: false`).
+- `maker.html`(로그로 캐릭터 만들기)은 Claude 키로만 돌아가요.
+- 서버 코드를 올려 "앱이 꺼져 있어도 먼저 톡 보내기"를 쓰는 중이라면, Gemini로 바꾼 뒤 서버 코드를 한 번 다시 올려야 해요.
 
 ## 카톡 테마 불러오기
 
