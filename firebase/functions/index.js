@@ -206,6 +206,7 @@ exports.jesteCall = onCall({ timeoutSeconds: 120, memory: "512MiB" }, async (req
   throw new HttpsError("invalid-argument", "unknown action");
 });
 
-// 부가 기능: 같은 폴더에 xbot.js가 있을 때만(개인용 저장소에만 있어요) 트위터 봇 함수를 같이 올려요.
-const addon = require("path").join(__dirname, "xbot.js");
-if (require("fs").existsSync(addon)) Object.assign(exports, require(addon)({ db, readState, askModel, textOf, inQuiet }));
+// 부가 기능: 트위터 봇. 같은 폴더에 xbot.on 파일이 있을 때만(또는 XBOT=yes) 같이 올려요.
+// 켜지 않은 사람의 배포에서 트위터 비밀값을 묻지 않게 하려는 거예요. 켜기: touch functions/xbot.on
+const addon = require("path").join(__dirname, "xbot.js"), fs0 = require("fs");
+if (fs0.existsSync(addon) && (process.env.XBOT === "yes" || fs0.existsSync(require("path").join(__dirname, "xbot.on")))) Object.assign(exports, require(addon)({ db, readState, askModel, textOf, inQuiet }));
