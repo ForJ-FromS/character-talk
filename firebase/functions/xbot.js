@@ -1,5 +1,5 @@
 // 트위터(X) 봇 — 개인용 부가 기능. index.js가 이 파일이 있을 때만 불러요.
-// jesteXbot: 15분마다 (1) 봇을 멘션한 글에 답하고 (2) 내 새 트윗을 보고 나에게 말을 걸고 (3) 가끔 혼자 트윗을 올려요.
+// jesteXbot: 15분마다 (1) 봇을 멘션한 글에 답하고 (2) 내 새 트윗을 보고 나에게 말을 걸고 (3) 하루에 정해진 횟수만큼 혼자 트윗을 올려요.
 // 트위터는 2026년 2월부터 API로 다는 답글을 "글쓴이가 봇을 멘션했거나 봇의 글을 인용한 경우"로만 받아 줘요.
 // 그래서 (2)는 답글이 아니라 @내아이디 로 시작하는 새 트윗(또는 인용)으로 올려요.
 // jestexauth: 봇 계정을 연결하는 주소. 브라우저에서 한 번 열어 승인하면 돼요.
@@ -69,6 +69,20 @@ const PER_RUN = 4; // 한 번 돌 때 올리는 글 수 한도 (시간 제한 �
 const STRANGER_PER_DAY = 3; // 내가 아닌 한 사람에게 하루에 답하는 한도
 const THREAD_PER_DAY = 8; // 한 타래에서 하루에 답하는 한도 (봇끼리 끝없이 주고받지 않게). 내가 거는 말에는 한도가 없어요
 const POST_GAP_MIN = 90; // 혼자 올리는 트윗 사이 최소 간격(분)
+// 혼자 올리는 글의 시각: 깨어 있는 시간(조용한 시간 밖, 자정까지)을 하루 개수만큼 똑같이 나눠 구간마다 한 번씩 올려요.
+// 구간 안의 시각은 날짜로 정해져서 매일 달라지고, 다시 배포해도 바뀌지 않아요. 구간 양 끝 45분은 비워서 글 사이가 90분 이상 벌어져요.
+const postSlots = (quiet, tzMin, perDay, day) => {
+  const m = /^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/.exec(quiet || "");
+  let start = 0, end = 24 * 60;
+  if (m) { const a = Number(m[1]) % 24, b = Number(m[2]) % 24; start = b * 60; if (a > b) end = a * 60; }
+  if (end - start < 60 || perDay < 1) return [];
+  const width = (end - start) / perDay, pad = Math.min(45, width / 2 - 1);
+  return Array.from({ length: perDay }, (_, i) => {
+    const frac = crypto.createHash("md5").update(`${day}#${i}`).digest().readUInt32BE(0) / 2 ** 32;
+    const lo = start + i * width;
+    return { at: Math.round(lo + pad + frac * (width - 2 * pad)), end: Math.round(lo + width) };
+  });
+};
 const CRON_MINUTES = 2; // 아래 schedule과 같은 값. 대화 중엔 이 간격으로 봐요
 const FULL_MINUTES = 15; // 조용할 때 트위터를 보는 간격
 const ACTIVE_MINUTES = 30; // 마지막으로 글이 오간 뒤 이만큼은 "대화 중"으로 봐요
@@ -444,8 +458,12 @@ module.exports = ({ db, readState, askModel, textOf, inQuiet }) => {
     // ---------- 3) 가끔 혼자 올리기 ----------
     const perDay = POSTS_PER_DAY.value();
     if (budget > 0 && perDay > 0 && n.post < perDay && !inQuiet(srv.quiet, srv.tz) && Date.now() - (state.lastPost || 0) >= POST_GAP_MIN * 60000) {
-      const awakeRuns = Math.max(1, Math.round((16 * 60) / (active ? CRON_MINUTES : FULL_MINUTES))); // 깨어 있는 16시간 동안 고르게 (실제로 트위터를 보는 횟수 기준)
-      if (opts.force || Math.random() < perDay / awakeRuns) {
+      // 오늘 구간 중 때가 된 것 하나. 이미 지나간 구간(서버가 멈춰 있었거나 AI가 계속 실패한 경우)은 넘어가요.
+      const localMin = Math.floor(((nowMs + (srv.tz || 0) * 60000) % 86400000) / 60000);
+      if (!state.plan || state.plan.day !== day) state.plan = { day, done: [] };
+      let dueSlot = -1;
+      postSlots(srv.quiet, srv.tz, perDay, day).forEach((sl, i) => { if (state.plan.done.includes(i)) return; if (localMin >= sl.end) state.plan.done.push(i); else if (dueSlot < 0 && localMin >= sl.at) dueSlot = i; });
+      if (opts.force || dueSlot >= 0) {
         const before = (state.mine || []).slice(-6).map((m) => `- ${m.text}`).join("\n");
         const note = `(시스템 안내: 지금은 트위터다. 지금 ${clock}.\n${before ? `[최근에 네가 올린 글 — 겹치지 않게]\n${before}\n\n` : ""}누구에게 하는 말이 아니라, 혼잣말처럼 트윗 하나를 올린다. 지금 하는 일, 문득 든 생각, ${user} 생각 같은 것. 트윗 본문만 써라.)`;
         const withPhoto = photoChance > 0 && Math.random() * 100 < photoChance;
@@ -454,7 +472,7 @@ module.exports = ({ db, readState, askModel, textOf, inQuiet }) => {
         else if (a.text) {
           const p = await post(a.text, a.media ? { media: a.media } : {});
           if (p.error) out.notes.push(p.error);
-          else { n.post++; state.lastPost = Date.now(); out.posted++; if (a.media) out.photos = (out.photos || 0) + 1; remember(p.id, a.text); console.log("xbot post", dry ? "(dry)" : "", JSON.stringify(a.text), a.photo ? `photo: ${a.photo}` : ""); }
+          else { n.post++; state.lastPost = Date.now(); out.posted++; if (dueSlot >= 0) state.plan.done.push(dueSlot); if (a.media) out.photos = (out.photos || 0) + 1; remember(p.id, a.text); console.log("xbot post", dry ? "(dry)" : "", JSON.stringify(a.text), a.photo ? `photo: ${a.photo}` : ""); }
         }
       }
     }
@@ -509,6 +527,6 @@ module.exports = ({ db, readState, askModel, textOf, inQuiet }) => {
       try { await connect(req, res); } catch (e) { console.error("xauth", String((e && e.message) || e)); res.status(500).send("error"); }
     }),
   };
-  if (process.env.JESTE_TEST) fns._xtest = { runXbot, connect, getAccess, tidy, tidyDm, xLength, callbackUrl, SOLO, splitPhoto, readEvents };
+  if (process.env.JESTE_TEST) fns._xtest = { runXbot, connect, getAccess, tidy, tidyDm, xLength, callbackUrl, SOLO, splitPhoto, readEvents, postSlots };
   return fns;
 };
